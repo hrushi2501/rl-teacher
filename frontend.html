@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Epistemic RL - Realtime Agent Inference Engine</title>
+    
+    <!-- ONNX Runtime Environment (Loads models locally without server backend) -->
+    <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg: #0F1219;
+            --surface: rgba(255, 255, 255, 0.03);
+            --border: rgba(255, 255, 255, 0.08);
+            --primary: #1D9E75; 
+            --secondary: #D85A30; 
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg);
+            color: #FFF;
+            margin: 0;
+            padding: 2rem 3rem;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+            min-height: 100vh;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 1.5rem;
+        }
+
+        .upload-zone {
+            background: var(--surface);
+            border: 1px dashed rgba(255, 255, 255, 0.2);
+            padding: 1.5rem 2rem;
+            border-radius: 12px;
+            display: flex;
+            gap: 2rem;
+        }
+
+        .upload-block {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        input[type="file"]::file-selector-button {
+            background: #2a2d36;
+            border: 1px solid #444;
+            color: white;
+            padding: 0.4rem 0.8rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-family: inherit;
+        }
+
+        .controls-bar {
+            display: flex;
+            gap: 1rem;
+            background: var(--surface);
+            padding: 1rem;
+            border-radius: 12px;
+            align-items: center;
+            border: 1px solid var(--border);
+        }
+
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.8rem 1.5rem;
+            border-radius: 8px;
+            font-family: inherit;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        button:hover { filter: brightness(1.2); transform: translateY(-1px); }
+        button.action-btn { background: #3a86ff; }
+        button.auto-btn { background: var(--secondary); }
+        button:disabled { background: #333; color: #777; cursor: not-allowed; transform: none; }
+
+        select, input[type="number"] {
+            background: rgba(0,0,0,0.3);
+            border: 1px solid var(--border);
+            color: white;
+            padding: 0.6rem;
+            border-radius: 6px;
+            font-family: inherit;
+        }
+
+        .arena {
+            display: flex;
+            gap: 3rem;
+            justify-content: center;
+            flex-grow: 1;
+        }
+
+        .agent-view {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            flex: 1;
+            max-width: 500px;
+        }
+
+        .agent-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem;
+            border-bottom: 2px solid;
+        }
+
+        canvas {
+            width: 100%;
+            aspect-ratio: 1/1;
+            background: rgba(0,0,0,0.4);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            background: var(--surface);
+            padding: 1rem;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            color: #aaa;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div>
+            <h1 style="margin: 0;">Inference Arena Engine (ONNX)</h1>
+            <p style="color: #8B949E; margin: 0.5rem 0 0 0;">Zero-Shot Environment Generator & Real-time Action Space Evaluator</p>
+        </div>
+        <div class="upload-zone">
+            <div class="upload-block">
+                <label style="color: var(--secondary); font-weight: bold;">Student A Model</label>
+                <input type="file" id="fileA" accept=".onnx">
+                <span id="statusA" style="font-size: 0.8rem; color: #666;">Awaiting student_a.onnx</span>
+            </div>
+            <div class="upload-block">
+                <label style="color: var(--primary); font-weight: bold;">Student B Model</label>
+                <input type="file" id="fileB" accept=".onnx">
+                <span id="statusB" style="font-size: 0.8rem; color: #666;">Awaiting student_b.onnx</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="controls-bar">
+        <label style="display: flex; gap: 0.5rem; align-items: center; font-size: 0.9rem;">
+            Grid Size
+            <input type="number" id="mapSize" value="8" min="4" max="25" style="width: 60px;">
+        </label>
+        <label style="display: flex; gap: 0.5rem; align-items: center; font-size: 0.9rem;">
+            Obstacles Count
+            <input type="number" id="obsCount" value="6" min="0" max="100" style="width: 60px;">
+        </label>
+        <div style="flex-grow: 1;"></div>
+        
+        <button id="btnGen" style="background:var(--primary);">Generate Random Map</button>
+        <button id="btnStep" class="action-btn" disabled>Step Forward</button>
+        <button id="btnAuto" class="auto-btn" disabled>Auto-Play</button>
+    </div>
+
+    <div class="arena">
+        
+        <!-- Baseline Student -->
+        <div class="agent-view">
+            <div class="agent-header" style="border-color: var(--secondary);">
+                <h2 style="margin: 0; font-size: 1.2rem;">Student A (Baseline)</h2>
+                <div id="badgeA" style="padding: 4px 10px; border-radius: 12px; background: rgba(255,255,255,0.1); font-size: 0.8rem;">Idle</div>
+            </div>
+            <canvas id="canvasA" width="500" height="500"></canvas>
+            <div class="stats">
+                <span id="stepsA">Steps: 0</span>
+                <span id="rewardA">Reward: 0.00</span>
+            </div>
+        </div>
+
+        <!-- Teacher Guided Student -->
+        <div class="agent-view">
+            <div class="agent-header" style="border-color: var(--primary);">
+                <h2 style="margin: 0; font-size: 1.2rem;">Student B (Teacher-Guided)</h2>
+                <div id="badgeB" style="padding: 4px 10px; border-radius: 12px; background: rgba(255,255,255,0.1); font-size: 0.8rem;">Idle</div>
+            </div>
+            <canvas id="canvasB" width="500" height="500"></canvas>
+            <div class="stats">
+                <span id="stepsB">Steps: 0</span>
+                <span id="rewardB">Reward: 0.00</span>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // ONNX Configuration for Local file:// compatibility
+        ort.env.wasm.numThreads = 1;
+        ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/';
+
+        let sessionA = null, sessionB = null;
+        let envA = null, envB = null;
+        let autoInterval = null;
+
+        const ctxA = document.getElementById('canvasA').getContext('2d');
+        const ctxB = document.getElementById('canvasB').getContext('2d');
+
+        // --- file uploading & ONNX initialisation ---
+        async function loadModel(file, statusEl, callback) {
+            statusEl.innerText = "Loading WASM...";
+            statusEl.style.color = "#aaa";
+            const buffer = await file.arrayBuffer();
+            try {
+                const session = await ort.InferenceSession.create(buffer);
+                statusEl.innerText = "● Loaded & Compiled";
+                statusEl.style.color = "#1D9E75";
+                callback(session);
+                checkReady();
+            } catch (e) {
+                statusEl.innerText = "Error: " + e.message;
+                statusEl.style.color = "red";
+            }
+        }
+
+        document.getElementById('fileA').addEventListener('change', (e) => loadModel(e.target.files[0], document.getElementById('statusA'), s => sessionA = s));
+        document.getElementById('fileB').addEventListener('change', (e) => loadModel(e.target.files[0], document.getElementById('statusB'), s => sessionB = s));
+
+        function checkReady() {
+            if (sessionA && sessionB) {
+                document.getElementById('btnStep').disabled = false;
+                document.getElementById('btnAuto').disabled = false;
+            }
+        }
+
+        // --- JavaScript Implementation of Network GridWorld Context ---
+        class JSGridWorld {
+            constructor(size, obstaclesCount) {
+                this.size = size;
+                this.obstacles = new Set();
+                this.agentPos = [0, 0];
+                this.goalPos = [0, 0];
+                
+                let available = [];
+                for(let r=0; r<size; r++) {
+                    for(let c=0; c<size; c++) available.push(`${r},${c}`);
+                }
+                
+                available.sort(() => Math.random() - 0.5);
+                this.agentPos = available.pop().split(',').map(Number);
+                this.goalPos = available.pop().split(',').map(Number);
+                
+                for(let i=0; i<obstaclesCount; i++) {
+                    if (available.length > 0) this.obstacles.add(available.pop());
+                }
+                
+                this.maxSteps = 300;
+                this.stepCount = 0;
+                this.done = false;
+                this.accumReward = 0;
+            }
+            
+            clone() {
+                let n = new JSGridWorld(this.size, 0);
+                n.agentPos = [...this.agentPos];
+                n.goalPos = [...this.goalPos];
+                n.obstacles = new Set(this.obstacles);
+                return n;
+            }
+
+            step(action) {
+                if(this.done) return;
+                this.stepCount++;
+                let [r, c] = this.agentPos;
+                if(action === 0) r--;
+                else if(action === 1) r++;
+                else if(action === 2) c--;
+                else if(action === 3) c++;
+                
+                let hit = false;
+                if(r < 0 || r >= this.size || c < 0 || c >= this.size || this.obstacles.has(`${r},${c}`)) {
+                    hit = true;
+                } else {
+                    this.agentPos = [r, c];
+                }
+                
+                let reward = -0.01;
+                if(hit) reward = -0.5;
+                
+                if (this.agentPos[0] === this.goalPos[0] && this.agentPos[1] === this.goalPos[1]) {
+                    reward = 1.0;
+                    this.done = true;
+                } else if (this.stepCount >= this.maxSteps) {
+                    this.done = true;
+                }
+                
+                this.accumReward += reward;
+            }
+
+            getCurrentStateTensor() {
+                const state = new Float32Array(8 * 8 * 3);
+                const h = this.size, w = this.size;
+                
+                if (h <= 8 && w <= 8) {
+                    const row_off = Math.floor((8 - h) / 2);
+                    const col_off = Math.floor((8 - w) / 2);
+                    for(let i=0; i<64; i++) state[i*3 + 2] = 1.0;
+                    
+                    for(let r=0; r<h; r++) for(let c=0; c<w; c++) state[(((r + row_off)*8 + (c + col_off))*3) + 2] = 0.0;
+                    for(let obs of this.obstacles) {
+                        let [r, c] = obs.split(',').map(Number);
+                        state[(((r + row_off)*8 + (c + col_off))*3) + 2] = 1.0;
+                    }
+                    
+                    state[(((this.agentPos[0] + row_off)*8 + (this.agentPos[1] + col_off))*3) + 0] = 1.0;
+                    state[(((this.goalPos[0] + row_off)*8 + (this.goalPos[1] + col_off))*3) + 1] = 1.0;
+                } else {
+                    const [ar, ac] = this.agentPos;
+                    const rs = ar - 3, cs = ac - 3;
+                    for(let r=0; r<8; r++) {
+                        for(let c=0; c<8; c++) {
+                            const gr = rs + r, gc = cs + c;
+                            const idx = (r*8 + c)*3;
+                            if(gr >= 0 && gr < h && gc >= 0 && gc < w) {
+                                if(this.obstacles.has(`${gr},${gc}`)) state[idx+2] = 1.0;
+                                else if (gr===ar && gc===ac) state[idx+0] = 1.0;
+                            } else {
+                                state[idx+2] = 1.0;
+                            }
+                        }
+                    }
+                    
+                    let proj_r = Math.max(0, Math.min(7, this.goalPos[0] - rs));
+                    let proj_c = Math.max(0, Math.min(7, this.goalPos[1] - cs));
+                    state[(proj_r*8 + proj_c)*3 + 1] = 1.0;
+                }
+                return new ort.Tensor('float32', state, [1, 192]);
+            }
+        }
+
+        // --- Model Execution Logic ---
+        async function runInferenceStep(session, env) {
+            if(env.done) return;
+            const tensor = env.getCurrentStateTensor();
+            
+            const feed = {};
+            feed[session.inputNames[0]] = tensor; 
+            const res = await session.run(feed);
+            
+            // Expected ML Logits output shape (Up, Down, Left, Right)
+            const logitsName = session.outputNames[0]; 
+            const logits = res[logitsName].data; 
+            
+            // Exploration Sampling using strictly evaluation temperature 1.25
+            const temp = 1.25;
+            let exps = [];
+            let maxL = -Infinity;
+            for(let i=0; i<4; i++) if(logits[i] > maxL) maxL = logits[i];
+            
+            let sumExp = 0;
+            for(let i=0; i<4; i++) {
+                const e = Math.exp((logits[i] - maxL) / temp);
+                exps.push(e);
+                sumExp += e;
+            }
+            
+            let r = Math.random() * sumExp;
+            let action = 3;
+            for(let i=0; i<4; i++) {
+                r -= exps[i];
+                if(r <= 0) { action = i; break; }
+            }
+            
+            env.step(action);
+        }
+
+        // --- UI Callbacks & Renderers ---
+        document.getElementById('btnGen').addEventListener('click', () => {
+            const size = parseInt(document.getElementById('mapSize').value);
+            const obs = parseInt(document.getElementById('obsCount').value);
+            
+            envA = new JSGridWorld(size, obs);
+            envB = envA.clone(); 
+            
+            document.getElementById('badgeA').innerText = 'Active';
+            document.getElementById('badgeB').innerText = 'Active';
+            
+            renderAll();
+        });
+
+        document.getElementById('btnStep').addEventListener('click', async () => {
+             if(sessionA && envA) await runInferenceStep(sessionA, envA);
+             if(sessionB && envB) await runInferenceStep(sessionB, envB);
+             renderAll();
+        });
+
+        document.getElementById('btnAuto').addEventListener('click', (e) => {
+            if (autoInterval) {
+                clearInterval(autoInterval);
+                autoInterval = null;
+                e.target.innerText = "Auto-Play";
+                e.target.style.background = "var(--secondary)";
+            } else {
+                e.target.innerText = "Pause";
+                e.target.style.background = "#D22B2B";
+                autoInterval = setInterval(async () => {
+                    let stepped = false;
+                    if(sessionA && envA && !envA.done) { await runInferenceStep(sessionA, envA); stepped = true; }
+                    if(sessionB && envB && !envB.done) { await runInferenceStep(sessionB, envB); stepped = true; }
+                    renderAll();
+                    if (!stepped) { clearInterval(autoInterval); autoInterval = null; e.target.innerText = "Auto-Play"; e.target.style.background = "var(--secondary)"; }
+                }, 100); // 10fps execution throttle
+            }
+        });
+
+        function renderGrid(ctx, env, badgeId, stepsId, rewardId) {
+            if(!env) return;
+            const sz = env.size;
+            const W = ctx.canvas.width;
+            const cSize = W / sz;
+            
+            ctx.clearRect(0, 0, W, W);
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 1;
+
+            for(let i=0; i<=sz; i++) {
+                ctx.beginPath(); ctx.moveTo(i*cSize, 0); ctx.lineTo(i*cSize, W); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(0, i*cSize); ctx.lineTo(W, i*cSize); ctx.stroke();
+            }
+
+            for(let obs of env.obstacles) {
+                let [r, c] = obs.split(',').map(Number);
+                ctx.fillStyle = '#2a2d36';
+                ctx.fillRect(c*cSize, r*cSize, cSize, cSize);
+            }
+
+            let [gr, gc] = env.goalPos;
+            ctx.shadowBlur = 15; ctx.shadowColor = '#1D9E75';
+            ctx.fillStyle = '#1D9E75';
+            ctx.fillRect(gc*cSize + cSize*0.15, gr*cSize + cSize*0.15, cSize*0.7, cSize*0.7);
+            ctx.shadowBlur = 0;
+
+            let [ar, ac] = env.agentPos;
+            ctx.shadowBlur = 15; ctx.shadowColor = '#3a86ff';
+            ctx.fillStyle = '#3a86ff';
+            ctx.beginPath(); ctx.arc(ac*cSize + cSize/2, ar*cSize + cSize/2, cSize*0.35, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            
+            document.getElementById(stepsId).innerText = `Steps: ${env.stepCount}`;
+            document.getElementById(rewardId).innerText = `Reward: ${env.accumReward.toFixed(2)}`;
+
+            const badge = document.getElementById(badgeId);
+            if (env.done) {
+                if(env.agentPos[0] === env.goalPos[0] && env.agentPos[1] === env.goalPos[1]) {
+                    badge.innerText = "MISSION SUCCESS";
+                    badge.style.background = "rgba(29, 158, 117, 0.3)";
+                    badge.style.color = "var(--primary)";
+                } else {
+                    badge.innerText = "FAILED (MAX STEPS)";
+                    badge.style.background = "rgba(216, 90, 48, 0.3)";
+                    badge.style.color = "var(--secondary)";
+                }
+            }
+        }
+
+        function renderAll() {
+            renderGrid(ctxA, envA, 'badgeA', 'stepsA', 'rewardA');
+            renderGrid(ctxB, envB, 'badgeB', 'stepsB', 'rewardB');
+        }
+        
+    </script>
+</body>
+</html>
