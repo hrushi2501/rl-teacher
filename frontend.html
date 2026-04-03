@@ -3,316 +3,1686 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Epistemic RL - Realtime Agent Inference Engine</title>
-    
-    <!-- ONNX Runtime Environment (Loads models locally without server backend) -->
+    <title>Epistemic Reward Shaping</title>
     <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
-    
     <style>
         :root {
             --bg: #0F1219;
-            --surface: rgba(255, 255, 255, 0.03);
-            --border: rgba(255, 255, 255, 0.08);
-            --primary: #1D9E75; 
-            --secondary: #D85A30; 
+            --surface: rgba(255,255,255,0.05);
+            --border: rgba(255,255,255,0.14);
+            --primary: #F5F5F5;
+            --secondary: #A6A6A6;
+            --accent-purple: #CFCFCF;
+            --accent-blue: #888888;
+            --text-muted: #8B949E;
         }
 
+        * { box-sizing: border-box; }
+
         body {
-            font-family: 'Outfit', sans-serif;
-            background-color: var(--bg);
-            color: #FFF;
             margin: 0;
-            padding: 2rem 3rem;
-            display: flex;
-            flex-direction: column;
-            gap: 2rem;
+            background:
+                radial-gradient(1200px 680px at 10% -10%, rgba(255,255,255,0.09), transparent 55%),
+                radial-gradient(980px 620px at 100% 0%, rgba(255,255,255,0.06), transparent 50%),
+                var(--bg);
+            color: #fff;
+            font-family: "Outfit", sans-serif;
             min-height: 100vh;
         }
 
-        header {
+        .page {
+            max-width: 1480px;
+            margin: 0 auto;
+            padding: 1.6rem 1.6rem 3rem;
             display: flex;
+            flex-direction: column;
+            gap: 1.2rem;
+        }
+
+        .top-header {
+            display: flex;
+            gap: 1rem;
             justify-content: space-between;
             align-items: flex-end;
             border-bottom: 1px solid var(--border);
-            padding-bottom: 1.5rem;
+            padding-bottom: 1rem;
         }
 
-        .upload-zone {
-            background: var(--surface);
-            border: 1px dashed rgba(255, 255, 255, 0.2);
-            padding: 1.5rem 2rem;
-            border-radius: 12px;
+        .title h1 {
+            margin: 0;
+            font-size: clamp(1.2rem, 2vw, 1.9rem);
+            font-weight: 700;
+        }
+
+        .title p {
+            margin: 0.3rem 0 0;
+            color: var(--text-muted);
+            font-size: 0.95rem;
+        }
+
+        .model-upload-zone {
             display: flex;
-            gap: 2rem;
+            gap: 1rem;
+            background: var(--surface);
+            border: 1px dashed rgba(255,255,255,0.2);
+            border-radius: 12px;
+            padding: 1rem;
+            flex-wrap: wrap;
+            backdrop-filter: blur(10px);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 12px 34px rgba(0,0,0,0.35);
         }
 
         .upload-block {
+            min-width: 230px;
             display: flex;
             flex-direction: column;
-            gap: 0.5rem;
+            gap: 0.35rem;
+        }
+
+        .upload-label {
+            font-size: 0.82rem;
+            letter-spacing: 0.04em;
+            font-weight: 600;
+        }
+
+        #statusA, #statusB {
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            min-height: 1rem;
+        }
+
+        input[type="file"] {
+            width: 100%;
         }
 
         input[type="file"]::file-selector-button {
             background: #2a2d36;
             border: 1px solid #444;
-            color: white;
-            padding: 0.4rem 0.8rem;
+            color: #fff;
+            padding: 0.35rem 0.7rem;
             border-radius: 6px;
             cursor: pointer;
             font-family: inherit;
         }
 
-        .controls-bar {
+        .tab-bar {
+            position: sticky;
+            top: 0;
+            z-index: 30;
             display: flex;
             gap: 1rem;
-            background: var(--surface);
-            padding: 1rem;
-            border-radius: 12px;
-            align-items: center;
-            border: 1px solid var(--border);
+            background: rgba(15,18,25,0.92);
+            backdrop-filter: blur(4px);
+            border-bottom: 1px solid var(--border);
+            padding: 0.35rem 0;
         }
 
-        button {
-            background: var(--primary);
-            color: white;
+        .tab-btn {
             border: none;
-            padding: 0.8rem 1.5rem;
-            border-radius: 8px;
-            font-family: inherit;
+            background: transparent;
+            color: var(--text-muted);
+            padding: 0.7rem 0.2rem;
+            border-bottom: 2px solid transparent;
+            font: inherit;
             font-weight: 600;
             cursor: pointer;
-            transition: all 0.2s;
         }
 
-        button:hover { filter: brightness(1.2); transform: translateY(-1px); }
-        button.action-btn { background: #3a86ff; }
-        button.auto-btn { background: var(--secondary); }
-        button:disabled { background: #333; color: #777; cursor: not-allowed; transform: none; }
+        .tab-btn.active {
+            color: #fff;
+            border-bottom-color: var(--primary);
+        }
 
-        select, input[type="number"] {
-            background: rgba(0,0,0,0.3);
+        .tab-panel { display: none; }
+        .tab-panel.active { display: block; }
+
+        .section-title {
+            font-size: 0.7rem;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin: 0 0 0.6rem;
+        }
+
+        .card {
+            background: var(--surface);
             border: 1px solid var(--border);
-            color: white;
-            padding: 0.6rem;
-            border-radius: 6px;
-            font-family: inherit;
+            border-radius: 12px;
+            padding: 1.35rem;
+            backdrop-filter: blur(10px);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 10px 28px rgba(0,0,0,0.28);
         }
 
-        .arena {
+        .drop-zone {
+            border: 1px dashed rgba(255,255,255,0.25);
+            border-radius: 12px;
+            background: rgba(255,255,255,0.02);
+            padding: 1.15rem;
+            color: var(--text-muted);
+            text-align: center;
+            cursor: pointer;
+            backdrop-filter: blur(8px);
+        }
+
+        .drop-zone input[type="file"] { display: none; }
+
+        .stats-grid {
+            margin-top: 1rem;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 1rem;
+        }
+
+        .metric-title {
+            color: var(--text-muted);
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 0.35rem;
+        }
+
+        .big-value {
+            font-size: clamp(1.2rem, 2.2vw, 2rem);
+            font-weight: 700;
+            line-height: 1.2;
+        }
+
+        .subtext { color: var(--text-muted); font-size: 0.86rem; }
+
+        .mini-list {
+            margin-top: 0.4rem;
+            display: grid;
+            gap: 0.25rem;
+            font-size: 0.95rem;
+        }
+
+        .chart-card {
+            margin-top: 1rem;
+        }
+
+        .chart-wrap {
+            background: #1a1c23;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1rem;
+        }
+
+        .chart-wrap canvas { width: 100%; height: 340px; }
+
+        .callout {
+            margin-top: 0.8rem;
+            padding: 0.8rem;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            font-size: 0.92rem;
+        }
+
+        .callout.good { background: rgba(255,255,255,0.09); color: #f2f2f2; border-color: rgba(255,255,255,0.35); }
+        .callout.warn { background: rgba(255,255,255,0.05); color: #c9c9c9; border-color: rgba(255,255,255,0.22); }
+
+        .table-box {
+            margin-top: 0.8rem;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.92rem;
+        }
+
+        th, td {
+            padding: 0.55rem 0.6rem;
+            border-bottom: 1px solid var(--border);
+            text-align: left;
+        }
+
+        th { color: var(--text-muted); font-weight: 600; }
+
+        .arena-controls,
+        .preset-row,
+        .speed-row {
+            margin-top: 0.9rem;
             display: flex;
-            gap: 3rem;
-            justify-content: center;
-            flex-grow: 1;
+            flex-wrap: wrap;
+            gap: 0.55rem;
+            align-items: center;
         }
 
-        .agent-view {
+        .preset-btn,
+        .action-btn {
+            border: 1px solid var(--border);
+            background: rgba(255,255,255,0.06);
+            color: #fff;
+            border-radius: 8px;
+            padding: 0.62rem 0.95rem;
+            cursor: pointer;
+            font: inherit;
+            font-weight: 600;
+            backdrop-filter: blur(8px);
+        }
+
+        .preset-btn.active { background: var(--primary); border-color: var(--primary); }
+
+        .action-btn.primary { background: #f2f2f2; border-color: #f2f2f2; color: #111; }
+        .action-btn.secondary { background: #8f8f8f; border-color: #8f8f8f; color: #111; }
+        .action-btn.blue { background: #c9c9c9; border-color: #c9c9c9; color: #111; }
+        .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+        .arena-grid {
+            margin-top: 1rem;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1rem;
+        }
+
+        .agent-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1rem;
             display: flex;
             flex-direction: column;
-            gap: 1rem;
-            flex: 1;
-            max-width: 500px;
+            gap: 0.7rem;
+            backdrop-filter: blur(10px);
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 10px 28px rgba(0,0,0,0.28);
         }
 
-        .agent-header {
+        .agent-head {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 0.5rem;
             border-bottom: 2px solid;
+            padding-bottom: 0.45rem;
         }
 
-        canvas {
+        canvas.arena-canvas,
+        canvas.replay-canvas {
             width: 100%;
             aspect-ratio: 1/1;
             background: rgba(0,0,0,0.4);
             border: 1px solid var(--border);
-            border-radius: 12px;
-            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+            border-radius: 10px;
+            box-shadow: 0 0 22px rgba(0,0,0,0.45);
         }
 
-        .stats {
+        .stats-line {
             display: flex;
-            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            border-top: 1px solid var(--border);
+            padding-top: 0.4rem;
+        }
+
+        .prob-table {
+            display: grid;
+            gap: 0.35rem;
+        }
+
+        .prob-row {
+            display: grid;
+            grid-template-columns: 46px 1fr 56px 22px;
+            align-items: center;
+            gap: 0.35rem;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .prob-track {
+            height: 9px;
+            border-radius: 999px;
+            background: rgba(255,255,255,0.08);
+            overflow: hidden;
+        }
+
+        .prob-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: inherit;
+            transition: width 0.12s ease-out;
+        }
+
+        .legend {
+            margin-top: 0.4rem;
+            color: var(--text-muted);
+            font-size: 0.82rem;
+        }
+
+        .legend .amber { color: #f2f2f2; }
+        .legend .red { color: #9a9a9a; }
+
+        .explainer {
+            margin-top: 1rem;
             background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
             padding: 1rem;
-            border-radius: 8px;
-            font-size: 0.95rem;
-            color: #aaa;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+
+        .replay-controls {
+            margin-top: 1rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            align-items: center;
+        }
+
+        .timeline-row {
+            margin-top: 0.8rem;
+            display: grid;
+            gap: 0.5rem;
+        }
+
+        input[type="range"] { width: 100%; }
+
+        .mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+            font-size: 0.84rem;
+            color: var(--text-muted);
+        }
+
+        @media (max-width: 1100px) {
+            .stats-grid,
+            .arena-grid { grid-template-columns: 1fr; }
+            .top-header { flex-direction: column; align-items: stretch; }
         }
     </style>
 </head>
 <body>
-
-    <header>
-        <div>
-            <h1 style="margin: 0;">Inference Arena Engine (ONNX)</h1>
-            <p style="color: #8B949E; margin: 0.5rem 0 0 0;">Zero-Shot Environment Generator & Real-time Action Space Evaluator</p>
+<div class="page">
+    <header class="top-header">
+        <div class="title">
+            <h1>Epistemic Reward Shaping</h1>
+            <p>Teacher-guided spatial reward shaping vs. baseline PPO</p>
         </div>
-        <div class="upload-zone">
+        <div class="model-upload-zone">
             <div class="upload-block">
-                <label style="color: var(--secondary); font-weight: bold;">Student A Model</label>
+                <div class="upload-label" style="color: #bcbcbc;">Student A Model</div>
                 <input type="file" id="fileA" accept=".onnx">
-                <span id="statusA" style="font-size: 0.8rem; color: #666;">Awaiting student_a.onnx</span>
+                <div id="statusA">Awaiting student_a.onnx</div>
             </div>
             <div class="upload-block">
-                <label style="color: var(--primary); font-weight: bold;">Student B Model</label>
+                <div class="upload-label" style="color: #f0f0f0;">Student B Model</div>
                 <input type="file" id="fileB" accept=".onnx">
-                <span id="statusB" style="font-size: 0.8rem; color: #666;">Awaiting student_b.onnx</span>
+                <div id="statusB">Awaiting student_b.onnx</div>
             </div>
         </div>
     </header>
 
-    <div class="controls-bar">
-        <label style="display: flex; gap: 0.5rem; align-items: center; font-size: 0.9rem;">
-            Grid Size
-            <input type="number" id="mapSize" value="8" min="4" max="25" style="width: 60px;">
-        </label>
-        <label style="display: flex; gap: 0.5rem; align-items: center; font-size: 0.9rem;">
-            Obstacles Count
-            <input type="number" id="obsCount" value="6" min="0" max="100" style="width: 60px;">
-        </label>
-        <div style="flex-grow: 1;"></div>
-        
-        <button id="btnGen" style="background:var(--primary);">Generate Random Map</button>
-        <button id="btnStep" class="action-btn" disabled>Step Forward</button>
-        <button id="btnAuto" class="auto-btn" disabled>Auto-Play</button>
-    </div>
+    <nav class="tab-bar" aria-label="Sections">
+        <button class="tab-btn active" data-tab="results">Results</button>
+        <button class="tab-btn" data-tab="arena">Live Arena</button>
+        <button class="tab-btn" data-tab="replay">Episode Replay</button>
+    </nav>
 
-    <div class="arena">
-        
-        <!-- Baseline Student -->
-        <div class="agent-view">
-            <div class="agent-header" style="border-color: var(--secondary);">
-                <h2 style="margin: 0; font-size: 1.2rem;">Student A (Baseline)</h2>
-                <div id="badgeA" style="padding: 4px 10px; border-radius: 12px; background: rgba(255,255,255,0.1); font-size: 0.8rem;">Idle</div>
-            </div>
-            <canvas id="canvasA" width="500" height="500"></canvas>
-            <div class="stats">
-                <span id="stepsA">Steps: 0</span>
-                <span id="rewardA">Reward: 0.00</span>
-            </div>
+    <section id="tab-results" class="tab-panel active">
+        <h2 class="section-title">Results</h2>
+        <label class="drop-zone" id="logsDropZone">
+            Drop logs.json here or click to upload
+            <input type="file" id="logsFile" accept=".json">
+        </label>
+
+        <div class="stats-grid">
+            <article class="card">
+                <div class="metric-title">Convergence Speed</div>
+                <div id="convFaster" class="big-value">--</div>
+                <div class="subtext">Student B reached 80% success rate on Task 9</div>
+            </article>
+            <article class="card">
+                <div class="metric-title">Episodes to Convergence</div>
+                <div class="mini-list">
+                    <div>Student A: <span id="convA" style="color: var(--secondary);">--</span></div>
+                    <div>Student B: <span id="convB" style="color: var(--primary);">--</span></div>
+                </div>
+            </article>
+            <article class="card">
+                <div class="metric-title">Generalization Edge</div>
+                <div id="genEdge" class="big-value">--</div>
+                <div class="subtext">Across the 3 unseen test tasks</div>
+            </article>
         </div>
 
-        <!-- Teacher Guided Student -->
-        <div class="agent-view">
-            <div class="agent-header" style="border-color: var(--primary);">
-                <h2 style="margin: 0; font-size: 1.2rem;">Student B (Teacher-Guided)</h2>
-                <div id="badgeB" style="padding: 4px 10px; border-radius: 12px; background: rgba(255,255,255,0.1); font-size: 0.8rem;">Idle</div>
+        <article class="card chart-card">
+            <div class="metric-title">Task 9 convergence trajectory</div>
+            <div class="chart-wrap"><canvas id="curveChart"></canvas></div>
+        </article>
+
+        <article class="card chart-card">
+            <div class="metric-title">Teacher's epistemic readings over training</div>
+            <div class="chart-wrap"><canvas id="signalsChart"></canvas></div>
+        </article>
+
+        <article class="card chart-card">
+            <div class="metric-title">Zero-shot generalization on unseen test environments</div>
+            <div class="chart-wrap"><canvas id="generalizationChart"></canvas></div>
+            <div id="generalizationCallout" class="callout">Load logs.json to compute generalization verdict.</div>
+        </article>
+
+        <article class="card">
+            <div class="metric-title">Results Summary</div>
+            <div class="table-box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Metric</th>
+                            <th>Student A (Baseline)</th>
+                            <th>Student B (Teacher-Guided)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Convergence Step on Task 9</td><td id="sumConvA">{val_a}</td><td id="sumConvB">{val_b}</td></tr>
+                        <tr><td>Zero-shot Task 10 Success Rate</td><td id="sumT10A">{val_a}</td><td id="sumT10B">{val_b}</td></tr>
+                        <tr><td>Zero-shot Task 11 Success Rate</td><td id="sumT11A">{val_a}</td><td id="sumT11B">{val_b}</td></tr>
+                        <tr><td>Zero-shot Task 12 Success Rate</td><td id="sumT12A">{val_a}</td><td id="sumT12B">{val_b}</td></tr>
+                    </tbody>
+                </table>
             </div>
-            <canvas id="canvasB" width="500" height="500"></canvas>
-            <div class="stats">
-                <span id="stepsB">Steps: 0</span>
-                <span id="rewardB">Reward: 0.00</span>
-            </div>
+        </article>
+    </section>
+
+    <section id="tab-arena" class="tab-panel">
+        <h2 class="section-title">Live Arena</h2>
+
+        <div class="preset-row card">
+            <button class="preset-btn" data-preset="l_corridor">L-Corridor</button>
+            <button class="preset-btn" data-preset="bottleneck">Bottleneck Maze</button>
+            <button class="preset-btn" data-preset="open_field">Large Open Field</button>
+            <button class="preset-btn active" data-preset="random">Random Custom</button>
+            <label>Grid Size <input type="number" id="mapSize" value="8" min="4" max="25"></label>
+            <label>Obstacles Count <input type="number" id="obsCount" value="6" min="0" max="100"></label>
         </div>
 
-    </div>
+        <div class="speed-row card">
+            <span>Speed:</span>
+            <span>Slow</span>
+            <input type="range" id="speedSlider" min="50" max="600" value="150">
+            <span>Fast</span>
+            <span id="speedLabel" class="mono">150ms / step</span>
+            <div style="flex:1"></div>
+            <button id="toggleAutoReset" class="action-btn">Auto-Reset: OFF</button>
+            <button id="btnGenerate" class="action-btn primary">Generate</button>
+            <button id="btnStep" class="action-btn blue" disabled>Step</button>
+            <button id="btnAuto" class="action-btn secondary" disabled>Auto-Play</button>
+            <button id="btnReset" class="action-btn">Reset</button>
+        </div>
 
-    <script>
-        // ONNX Configuration for Local file:// compatibility
-        ort.env.wasm.numThreads = 1;
-        ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/';
+        <div class="arena-grid">
+            <article class="agent-card">
+                <div class="agent-head" style="border-color: var(--secondary);">
+                    <strong>Student A (Baseline)</strong>
+                    <span id="badgeA" class="mono">Idle</span>
+                </div>
+                <canvas id="canvasA" class="arena-canvas" width="560" height="560"></canvas>
+                <div class="stats-line" id="statsA">Steps: 0 | Reward: 0.00 | Success Rate: 0/0 (0%)</div>
+                <div id="probsA" class="prob-table"></div>
+            </article>
 
-        let sessionA = null, sessionB = null;
-        let envA = null, envB = null;
-        let autoInterval = null;
+            <article class="agent-card">
+                <div class="agent-head" style="border-color: var(--primary);">
+                    <strong>Student B (Teacher-Guided)</strong>
+                    <span id="badgeB" class="mono">Idle</span>
+                </div>
+                <canvas id="canvasB" class="arena-canvas" width="560" height="560"></canvas>
+                <div class="legend"><span class="amber">■ Light = Teacher bonus zone</span> &nbsp; <span class="red">■ Dark = Teacher penalty zone</span></div>
+                <div class="stats-line" id="statsB">Steps: 0 | Reward: 0.00 | Success Rate: 0/0 (0%)</div>
+                <div id="probsB" class="prob-table"></div>
+            </article>
+        </div>
 
-        const ctxA = document.getElementById('canvasA').getContext('2d');
-        const ctxB = document.getElementById('canvasB').getContext('2d');
+        <div class="explainer">
+            Student A receives only environment reward (+1 goal, -0.01/step, -0.5 wall). Student B receives the same, plus a spatial bonus from the teacher's reward map, which highlights unexplored and uncertain regions. Watch the amber overlay - it shows where the teacher thinks Student B should explore.
+        </div>
+    </section>
 
-        // --- file uploading & ONNX initialisation ---
-        async function loadModel(file, statusEl, callback) {
-            statusEl.innerText = "Loading WASM...";
-            statusEl.style.color = "#aaa";
-            const buffer = await file.arrayBuffer();
-            try {
-                const session = await ort.InferenceSession.create(buffer);
-                statusEl.innerText = "● Loaded & Compiled";
-                statusEl.style.color = "#1D9E75";
-                callback(session);
-                checkReady();
-            } catch (e) {
-                statusEl.innerText = "Error: " + e.message;
-                statusEl.style.color = "red";
+    <section id="tab-replay" class="tab-panel">
+        <h2 class="section-title">Episode Replay</h2>
+
+        <label class="drop-zone" id="episodesDropZone">
+            Drop episodes.json here or click to upload
+            <input type="file" id="episodesFile" accept=".json">
+        </label>
+
+        <div class="replay-controls card">
+            <label>Task
+                <select id="taskSelect"></select>
+            </label>
+            <label>Episode
+                <select id="episodeSelect"></select>
+            </label>
+            <button id="btnLoadEpisode" class="action-btn primary">Load Episode</button>
+        </div>
+
+        <div class="arena-grid" style="margin-top: 1rem;">
+            <article class="agent-card">
+                <div class="agent-head" style="border-color: var(--secondary);">
+                    <strong>Replay: Student A</strong>
+                    <span id="replayLabelA" class="mono">Frame 0/0</span>
+                </div>
+                <canvas id="replayCanvasA" class="replay-canvas" width="560" height="560"></canvas>
+                <div id="replayRewardA" class="mono">Reward this step: 0.00</div>
+            </article>
+
+            <article class="agent-card">
+                <div class="agent-head" style="border-color: var(--primary);">
+                    <strong>Replay: Student B</strong>
+                    <span id="replayLabelB" class="mono">Frame 0/0</span>
+                </div>
+                <canvas id="replayCanvasB" class="replay-canvas" width="560" height="560"></canvas>
+                <div id="replayRewardB" class="mono">Reward this step: 0.00</div>
+                <div id="teacherBonusStep" class="mono">Teacher bonus this step: +0.00</div>
+            </article>
+        </div>
+
+        <div class="timeline-row card">
+            <div class="replay-controls" style="margin:0; padding:0;">
+                <button id="btnFirst" class="action-btn">|◀ First</button>
+                <button id="btnPrev" class="action-btn">◀ Prev</button>
+                <button id="btnNext" class="action-btn">Next ▶</button>
+                <button id="btnLast" class="action-btn">Last ▶|</button>
+                <button id="btnReplayAuto" class="action-btn secondary">▶ Auto-play</button>
+                <label>Speed <input type="range" id="replaySpeed" min="50" max="500" value="150"></label>
+                <span id="replaySpeedLabel" class="mono">150ms</span>
+                <span id="timelineInfo" class="mono">Frame 0 / 0</span>
+            </div>
+            <input type="range" id="timeline" min="0" max="0" value="0">
+        </div>
+
+        <article class="card chart-card">
+            <div class="metric-title">Reward timeline</div>
+            <div class="chart-wrap"><canvas id="replayRewardChart"></canvas></div>
+        </article>
+    </section>
+</div>
+
+<script>
+Chart.defaults.color = "#8B949E";
+Chart.defaults.borderColor = "rgba(255,255,255,0.08)";
+Chart.defaults.font.family = "'Outfit', sans-serif";
+
+ort.env.wasm.numThreads = 1;
+ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/";
+
+const tabButtons = Array.from(document.querySelectorAll(".tab-btn"));
+const panels = {
+    results: document.getElementById("tab-results"),
+    arena: document.getElementById("tab-arena"),
+    replay: document.getElementById("tab-replay")
+};
+
+function activateTab(name) {
+    tabButtons.forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === name));
+    Object.entries(panels).forEach(([key, panel]) => panel.classList.toggle("active", key === name));
+}
+
+tabButtons.forEach((btn) => btn.addEventListener("click", () => activateTab(btn.dataset.tab)));
+
+let modelSessionA = null;
+let modelSessionB = null;
+let logsData = null;
+let episodesData = null;
+
+const statusA = document.getElementById("statusA");
+const statusB = document.getElementById("statusB");
+
+async function loadOnnxModel(file, statusElement, setter) {
+    if (!file) return;
+    statusElement.textContent = "Loading WASM...";
+    statusElement.style.color = "#8B949E";
+    try {
+        const arrayBuffer = await file.arrayBuffer();
+        const session = await ort.InferenceSession.create(arrayBuffer);
+        setter(session);
+        statusElement.textContent = "● Loaded & Compiled";
+        statusElement.style.color = "#F2F2F2";
+        updateArenaButtons();
+    } catch (err) {
+        statusElement.textContent = `Error: ${err.message}`;
+        statusElement.style.color = "#A6A6A6";
+    }
+}
+
+document.getElementById("fileA").addEventListener("change", (e) => {
+    loadOnnxModel(e.target.files[0], statusA, (session) => { modelSessionA = session; });
+});
+
+document.getElementById("fileB").addEventListener("change", (e) => {
+    loadOnnxModel(e.target.files[0], statusB, (session) => { modelSessionB = session; });
+});
+
+function parseJsonFile(file, onSuccess) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+        try {
+            const parsed = JSON.parse(reader.result);
+            onSuccess(parsed);
+        } catch (err) {
+            alert(`Invalid JSON: ${err.message}`);
+        }
+    };
+    reader.readAsText(file);
+}
+
+function wireDropZone(zoneId, inputId, callback) {
+    const zone = document.getElementById(zoneId);
+    const input = document.getElementById(inputId);
+    zone.addEventListener("click", () => input.click());
+    zone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        zone.style.borderColor = "rgba(255,255,255,0.75)";
+    });
+    zone.addEventListener("dragleave", () => {
+        zone.style.borderColor = "rgba(255,255,255,0.25)";
+    });
+    zone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        zone.style.borderColor = "rgba(255,255,255,0.25)";
+        const file = e.dataTransfer.files[0];
+        parseJsonFile(file, callback);
+    });
+    input.addEventListener("change", (e) => parseJsonFile(e.target.files[0], callback));
+}
+
+const thresholdLinePlugin = {
+    id: "thresholdLinePlugin",
+    afterDraw(chart) {
+        const threshold = chart?.options?.plugins?.thresholdLinePlugin?.threshold;
+        if (typeof threshold !== "number") return;
+        const y = chart.scales.y.getPixelForValue(threshold);
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = "rgba(255,255,255,0.55)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(chart.chartArea.left, y);
+        ctx.lineTo(chart.chartArea.right, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(255,255,255,0.8)";
+        ctx.font = "12px Outfit";
+        ctx.fillText("80% threshold", chart.chartArea.left + 8, y - 8);
+        ctx.restore();
+    }
+};
+
+const signalAnnotationPlugin = {
+    id: "signalAnnotationPlugin",
+    afterDraw(chart) {
+        if (!chart?.options?.plugins?.signalAnnotationPlugin?.enabled) return;
+        const idx = chart.data.datasets.findIndex((d) => d.label.includes("Delta"));
+        if (idx < 0 || !chart.data.datasets[idx].data.length) return;
+        const data = chart.data.datasets[idx].data;
+        const xVal = Math.floor(data.length * 0.7);
+        const yVal = data[xVal] ?? data[data.length - 1];
+        const x = chart.scales.x.getPixelForValue(xVal);
+        const y = chart.scales.y.getPixelForValue(yVal);
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.strokeStyle = "#BFBFBF";
+        ctx.fillStyle = "#BFBFBF";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 10, y - 10);
+        ctx.lineTo(x + 120, y - 42);
+        ctx.stroke();
+        ctx.font = "12px Outfit";
+        ctx.fillText("Teacher reward signal - what the teacher actually learned from", x + 122, y - 44);
+        ctx.restore();
+    }
+};
+
+const barValuePlugin = {
+    id: "barValuePlugin",
+    afterDatasetsDraw(chart) {
+        if (chart.config.type !== "bar") return;
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.font = "11px Outfit";
+        ctx.fillStyle = "#c9d1d9";
+        chart.data.datasets.forEach((dataset, datasetIndex) => {
+            const meta = chart.getDatasetMeta(datasetIndex);
+            meta.data.forEach((bar, index) => {
+                const val = dataset.data[index] ?? 0;
+                const txt = `${(val * 100).toFixed(1)}%`;
+                ctx.fillText(txt, bar.x - ctx.measureText(txt).width / 2, bar.y - 6);
+            });
+        });
+        ctx.restore();
+    }
+};
+
+const replayCursorPlugin = {
+    id: "replayCursorPlugin",
+    afterDraw(chart) {
+        const cursor = chart?.options?.plugins?.replayCursorPlugin?.cursor;
+        if (cursor == null) return;
+        const x = chart.scales.x.getPixelForValue(cursor);
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255,0.65)";
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x, chart.chartArea.top);
+        ctx.lineTo(x, chart.chartArea.bottom);
+        ctx.stroke();
+        ctx.restore();
+    }
+};
+
+Chart.register(thresholdLinePlugin, signalAnnotationPlugin, barValuePlugin, replayCursorPlugin);
+
+let curveChart = null;
+let signalsChart = null;
+let generalizationChart = null;
+let replayRewardChart = null;
+
+function destroyChart(chart) {
+    if (chart) chart.destroy();
+}
+
+function toPercentTick(value) {
+    return `${(value * 100).toFixed(0)}%`;
+}
+
+function buildCommonOptions(yPercent = false) {
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: 20 },
+        scales: {
+            x: {
+                grid: { color: "rgba(255,255,255,0.08)" },
+                ticks: { color: "#8B949E" }
+            },
+            y: {
+                grid: { color: "rgba(255,255,255,0.08)" },
+                ticks: {
+                    color: "#8B949E",
+                    callback: yPercent ? (v) => toPercentTick(v) : undefined
+                }
+            }
+        },
+        plugins: {
+            legend: { labels: { color: "#8B949E" } },
+            tooltip: { mode: "index", intersect: false }
+        }
+    };
+}
+
+function renderResultsFromLogs(data) {
+    logsData = data;
+    const baseline = data?.baseline_random ?? {};
+    const guided = data?.teacher_guided ?? {};
+    const genA = data?.generalization?.student_a ?? {};
+    const genB = data?.generalization?.student_b ?? {};
+
+    const convA = Number(baseline.convergence_episode ?? 0);
+    const convB = Number(guided.convergence_episode ?? 0);
+    const faster = convA > 0 ? ((convA - convB) / convA) * 100 : 0;
+
+    document.getElementById("convA").textContent = Number.isFinite(convA) ? convA : "--";
+    document.getElementById("convB").textContent = Number.isFinite(convB) ? convB : "--";
+
+    const convFaster = document.getElementById("convFaster");
+    convFaster.textContent = `${faster.toFixed(1)}% faster`;
+    convFaster.style.color = convB < convA ? "var(--primary)" : "var(--secondary)";
+
+    let wins = 0;
+    ["test_0", "test_1", "test_2"].forEach((k) => { if ((genB[k] ?? 0) > (genA[k] ?? 0)) wins += 1; });
+    const genEdge = document.getElementById("genEdge");
+    genEdge.textContent = `Student B wins ${wins}/3 test tasks`;
+    genEdge.style.color = wins >= 2 ? "var(--primary)" : "var(--secondary)";
+
+    const sA = (v) => (typeof v === "number" ? `${(v * 100).toFixed(1)}%` : "{val_a}");
+    const sB = (v) => (typeof v === "number" ? `${(v * 100).toFixed(1)}%` : "{val_b}");
+
+    document.getElementById("sumConvA").textContent = Number.isFinite(convA) ? String(convA) : "{val_a}";
+    document.getElementById("sumConvB").textContent = Number.isFinite(convB) ? String(convB) : "{val_b}";
+    document.getElementById("sumT10A").textContent = sA(genA.test_0);
+    document.getElementById("sumT10B").textContent = sB(genB.test_0);
+    document.getElementById("sumT11A").textContent = sA(genA.test_1);
+    document.getElementById("sumT11B").textContent = sB(genB.test_1);
+    document.getElementById("sumT12A").textContent = sA(genA.test_2);
+    document.getElementById("sumT12B").textContent = sB(genB.test_2);
+
+    const curveA = baseline.success_rate_task9 ?? [];
+    const curveB = guided.success_rate_task9 ?? [];
+    const labels = Array.from({ length: Math.max(curveA.length, curveB.length) }, (_, i) => i);
+
+    destroyChart(curveChart);
+    curveChart = new Chart(document.getElementById("curveChart"), {
+        type: "line",
+        data: {
+            labels,
+            datasets: [
+                { label: "Student A (Baseline)", data: curveA, borderColor: "#9A9A9A", backgroundColor: "#9A9A9A", tension: 0.22, borderWidth: 2, pointRadius: 0 },
+                { label: "Student B (Teacher-Guided)", data: curveB, borderColor: "#F2F2F2", backgroundColor: "#F2F2F2", tension: 0.22, borderWidth: 2.5, pointRadius: 0 }
+            ]
+        },
+        options: {
+            ...buildCommonOptions(true),
+            scales: {
+                ...buildCommonOptions(true).scales,
+                y: { ...buildCommonOptions(true).scales.y, min: 0, max: 1, title: { display: true, text: "Success rate" } },
+                x: { ...buildCommonOptions(true).scales.x, title: { display: true, text: "Curriculum step" } }
+            },
+            plugins: { ...buildCommonOptions(true).plugins, thresholdLinePlugin: { threshold: 0.8 } }
+        }
+    });
+
+    const signals = guided.teacher_signals ?? {};
+    destroyChart(signalsChart);
+    signalsChart = new Chart(document.getElementById("signalsChart"), {
+        type: "line",
+        data: {
+            labels: Array.from({ length: Math.max(signals.entropy?.length ?? 0, signals.td_error?.length ?? 0, signals.success_delta?.length ?? 0) }, (_, i) => i),
+            datasets: [
+                { label: "Policy entropy", data: signals.entropy ?? [], borderColor: "#D9D9D9", backgroundColor: "#D9D9D9", borderDash: [8, 6], borderWidth: 1.8, pointRadius: 0, tension: 0.2 },
+                { label: "TD error", data: signals.td_error ?? [], borderColor: "#B6B6B6", backgroundColor: "#B6B6B6", borderDash: [8, 6], borderWidth: 1.8, pointRadius: 0, tension: 0.2 },
+                { label: "Delta Success (teacher reward)", data: signals.success_delta ?? [], borderColor: "#808080", backgroundColor: "#808080", borderWidth: 2.5, pointRadius: 0, tension: 0.2 }
+            ]
+        },
+        options: {
+            ...buildCommonOptions(false),
+            scales: {
+                ...buildCommonOptions(false).scales,
+                x: { ...buildCommonOptions(false).scales.x, title: { display: true, text: "Curriculum step" } },
+                y: { ...buildCommonOptions(false).scales.y, title: { display: true, text: "Raw value" } }
+            },
+            plugins: { ...buildCommonOptions(false).plugins, signalAnnotationPlugin: { enabled: true } }
+        }
+    });
+
+    destroyChart(generalizationChart);
+    generalizationChart = new Chart(document.getElementById("generalizationChart"), {
+        type: "bar",
+        data: {
+            labels: ["L-Corridor (Task 10)", "Bottleneck Maze (Task 11)", "Large Open Field (Task 12)"],
+            datasets: [
+                { label: "Student A", data: [genA.test_0 ?? 0, genA.test_1 ?? 0, genA.test_2 ?? 0], backgroundColor: "#9A9A9A" },
+                { label: "Student B", data: [genB.test_0 ?? 0, genB.test_1 ?? 0, genB.test_2 ?? 0], backgroundColor: "#F2F2F2" }
+            ]
+        },
+        options: {
+            ...buildCommonOptions(true),
+            scales: {
+                ...buildCommonOptions(true).scales,
+                y: { ...buildCommonOptions(true).scales.y, min: 0, max: 1, title: { display: true, text: "Success rate" } }
             }
         }
+    });
 
-        document.getElementById('fileA').addEventListener('change', (e) => loadModel(e.target.files[0], document.getElementById('statusA'), s => sessionA = s));
-        document.getElementById('fileB').addEventListener('change', (e) => loadModel(e.target.files[0], document.getElementById('statusB'), s => sessionB = s));
+    const callout = document.getElementById("generalizationCallout");
+    if (wins >= 2) {
+        callout.className = "callout good";
+        callout.textContent = "Student B's teacher-shaped policy generalizes better to unseen environments";
+    } else {
+        callout.className = "callout warn";
+        callout.textContent = `Student B wins ${wins}/3 tasks. Generalization edge is currently limited.`;
+    }
+}
 
-        function checkReady() {
-            if (sessionA && sessionB) {
-                document.getElementById('btnStep').disabled = false;
-                document.getElementById('btnAuto').disabled = false;
+wireDropZone("logsDropZone", "logsFile", renderResultsFromLogs);
+
+const ctxA = document.getElementById("canvasA").getContext("2d");
+const ctxB = document.getElementById("canvasB").getContext("2d");
+
+let envA = null;
+let envB = null;
+let currentPreset = "random";
+let autoInterval = null;
+let autoResetOn = false;
+let autoResetTimer = null;
+
+const arenaState = {
+    A: { wins: 0, losses: 0, visitCounts: [], probs: [0,0,0,0], action: null, counted: false },
+    B: { wins: 0, losses: 0, visitCounts: [], probs: [0,0,0,0], action: null, noveltyMap: createZero8(), counted: false }
+};
+
+function createZero8() {
+    return Array.from({ length: 8 }, () => Array(8).fill(0));
+}
+
+function buildVisitGrid(size) {
+    return Array.from({ length: size }, () => Array(size).fill(0));
+}
+
+function markVisit(stateObj, env) {
+    const [r, c] = env.agentPos;
+    if (stateObj.visitCounts[r] && typeof stateObj.visitCounts[r][c] === "number") {
+        stateObj.visitCounts[r][c] += 1;
+    }
+}
+
+function makeLCorridor() {
+    const env = new JSGridWorld(6, 0);
+    env.obstacles = new Set();
+    env.agentPos = [0, 0];
+    env.goalPos = [5, 5];
+    for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+            if (!(c === 0 || r === 5)) env.obstacles.add(`${r},${c}`);
+        }
+    }
+    env.stepCount = 0;
+    env.done = false;
+    env.accumReward = 0;
+    return env;
+}
+
+function makeBottleneck() {
+    const env = new JSGridWorld(8, 0);
+    env.obstacles = new Set();
+    env.agentPos = [1, 1];
+    env.goalPos = [6, 6];
+    for (let r = 0; r < 8; r++) {
+        if (r !== 4) env.obstacles.add(`${r},4`);
+    }
+    env.stepCount = 0;
+    env.done = false;
+    env.accumReward = 0;
+    return env;
+}
+
+function makeOpenField() {
+    const env = new JSGridWorld(10, 0);
+    env.obstacles = new Set();
+    env.agentPos = [0, 0];
+    env.goalPos = [9, 9];
+    env.stepCount = 0;
+    env.done = false;
+    env.accumReward = 0;
+    return env;
+}
+
+function makeRandomCustom() {
+    const size = Math.max(4, Math.min(25, parseInt(document.getElementById("mapSize").value, 10) || 8));
+    const obs = Math.max(0, parseInt(document.getElementById("obsCount").value, 10) || 0);
+    return new JSGridWorld(size, obs);
+}
+
+function instantiateEnvironment(mode) {
+    if (mode === "l_corridor") return makeLCorridor();
+    if (mode === "bottleneck") return makeBottleneck();
+    if (mode === "open_field") return makeOpenField();
+    return makeRandomCustom();
+}
+
+function setPreset(mode) {
+    currentPreset = mode;
+    document.querySelectorAll(".preset-btn").forEach((b) => b.classList.toggle("active", b.dataset.preset === mode));
+    resetArenaWithCurrentPreset();
+}
+
+function resetArenaWithCurrentPreset() {
+    envA = instantiateEnvironment(currentPreset);
+    envB = envA.clone();
+
+    arenaState.A.visitCounts = buildVisitGrid(envA.size);
+    arenaState.B.visitCounts = buildVisitGrid(envB.size);
+    arenaState.A.probs = [0,0,0,0];
+    arenaState.B.probs = [0,0,0,0];
+    arenaState.A.action = null;
+    arenaState.B.action = null;
+    arenaState.B.noveltyMap = createZero8();
+    arenaState.A.counted = false;
+    arenaState.B.counted = false;
+
+    markVisit(arenaState.A, envA);
+    markVisit(arenaState.B, envB);
+
+    document.getElementById("badgeA").textContent = "Active";
+    document.getElementById("badgeB").textContent = "Active";
+    renderArena();
+}
+
+function updateArenaButtons() {
+    const ready = !!(modelSessionA && modelSessionB);
+    document.getElementById("btnStep").disabled = !ready;
+    document.getElementById("btnAuto").disabled = !ready;
+}
+
+function softmaxFromLogits(logits, temp = 1.25) {
+    let maxL = -Infinity;
+    for (let i = 0; i < 4; i++) if (logits[i] > maxL) maxL = logits[i];
+    const exps = [];
+    let sumExp = 0;
+    for (let i = 0; i < 4; i++) {
+        const e = Math.exp((logits[i] - maxL) / temp);
+        exps.push(e);
+        sumExp += e;
+    }
+    return exps.map((e) => e / sumExp);
+}
+
+async function runInferenceStep(session, env) {
+    if (env.done) return null;
+    const tensor = env.getCurrentStateTensor();
+
+    const feed = {};
+    feed[session.inputNames[0]] = tensor;
+    const res = await session.run(feed);
+
+    const logitsName = session.outputNames[0];
+    const logits = res[logitsName].data;
+
+    const temp = 1.25;
+    let exps = [];
+    let maxL = -Infinity;
+    for(let i=0; i<4; i++) if(logits[i] > maxL) maxL = logits[i];
+
+    let sumExp = 0;
+    for(let i=0; i<4; i++) {
+        const e = Math.exp((logits[i] - maxL) / temp);
+        exps.push(e);
+        sumExp += e;
+    }
+
+    let r = Math.random() * sumExp;
+    let action = 3;
+    for(let i=0; i<4; i++) {
+        r -= exps[i];
+        if(r <= 0) { action = i; break; }
+    }
+
+    env.step(action);
+    const probs = softmaxFromLogits(logits, temp);
+    return { action, probs };
+}
+
+function buildNoveltyMapFromVisits(visitCounts, size) {
+    const raw = createZero8();
+    let minV = Infinity;
+    let maxV = -Infinity;
+
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const sr = Math.min(size - 1, Math.floor((r / 8) * size));
+            const sc = Math.min(size - 1, Math.floor((c / 8) * size));
+            const count = visitCounts[sr]?.[sc] ?? 0;
+            const novelty = 1.0 / (Math.sqrt(count) + 1);
+            raw[r][c] = novelty;
+            minV = Math.min(minV, novelty);
+            maxV = Math.max(maxV, novelty);
+        }
+    }
+
+    const out = createZero8();
+    const denom = Math.max(1e-9, maxV - minV);
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const norm01 = (raw[r][c] - minV) / denom;
+            out[r][c] = norm01 * 2 - 1;
+        }
+    }
+    return out;
+}
+
+function countMaxVisit(visits) {
+    let max = 1;
+    for (let r = 0; r < visits.length; r++) {
+        for (let c = 0; c < visits[r].length; c++) max = Math.max(max, visits[r][c]);
+    }
+    return max;
+}
+
+function drawArenaGrid(ctx, env, stateObj, isTeacher) {
+    if (!env) return;
+    const size = env.size;
+    const width = ctx.canvas.width;
+    const cell = width / size;
+
+    ctx.clearRect(0, 0, width, width);
+
+    const maxCount = countMaxVisit(stateObj.visitCounts);
+    for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+            const count = stateObj.visitCounts[r]?.[c] ?? 0;
+            if (count <= 0) continue;
+            const opacity = Math.min(0.6, (count / maxCount) * 0.6);
+            ctx.fillStyle = isTeacher
+                ? `rgba(240,240,240,${opacity})`
+                : `rgba(130,130,130,${opacity})`;
+            ctx.fillRect(c * cell, r * cell, cell, cell);
+        }
+    }
+
+    for (let obs of env.obstacles) {
+        const [r, c] = obs.split(",").map(Number);
+        ctx.fillStyle = "#2a2d36";
+        ctx.fillRect(c * cell, r * cell, cell, cell);
+    }
+
+    if (isTeacher) {
+        const map = stateObj.noveltyMap;
+        const mapCell = width / 8;
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                const v = map[r][c];
+                const opacity = Math.abs(v) * 0.4;
+                if (v > 0.1) {
+                    ctx.fillStyle = `rgba(245,245,245,${opacity})`;
+                    ctx.fillRect(c * mapCell, r * mapCell, mapCell, mapCell);
+                } else if (v < -0.1) {
+                    ctx.fillStyle = `rgba(95,95,95,${opacity})`;
+                    ctx.fillRect(c * mapCell, r * mapCell, mapCell, mapCell);
+                }
             }
         }
+    }
 
-        // --- JavaScript Implementation of Network GridWorld Context ---
-        class JSGridWorld {
-            constructor(size, obstaclesCount) {
-                this.size = size;
-                this.obstacles = new Set();
-                this.agentPos = [0, 0];
-                this.goalPos = [0, 0];
-                
-                let available = [];
-                for(let r=0; r<size; r++) {
-                    for(let c=0; c<size; c++) available.push(`${r},${c}`);
-                }
-                
-                available.sort(() => Math.random() - 0.5);
-                this.agentPos = available.pop().split(',').map(Number);
-                this.goalPos = available.pop().split(',').map(Number);
-                
-                for(let i=0; i<obstaclesCount; i++) {
-                    if (available.length > 0) this.obstacles.add(available.pop());
-                }
-                
-                this.maxSteps = 300;
-                this.stepCount = 0;
-                this.done = false;
-                this.accumReward = 0;
-            }
-            
-            clone() {
-                let n = new JSGridWorld(this.size, 0);
-                n.agentPos = [...this.agentPos];
-                n.goalPos = [...this.goalPos];
-                n.obstacles = new Set(this.obstacles);
-                return n;
-            }
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= size; i++) {
+        ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, width); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i * cell); ctx.lineTo(width, i * cell); ctx.stroke();
+    }
 
-            step(action) {
-                if(this.done) return;
-                this.stepCount++;
-                let [r, c] = this.agentPos;
-                if(action === 0) r--;
-                else if(action === 1) r++;
-                else if(action === 2) c--;
-                else if(action === 3) c++;
-                
-                let hit = false;
-                if(r < 0 || r >= this.size || c < 0 || c >= this.size || this.obstacles.has(`${r},${c}`)) {
-                    hit = true;
-                } else {
-                    this.agentPos = [r, c];
-                }
-                
-                let reward = -0.01;
-                if(hit) reward = -0.5;
-                
-                if (this.agentPos[0] === this.goalPos[0] && this.agentPos[1] === this.goalPos[1]) {
-                    reward = 1.0;
-                    this.done = true;
-                } else if (this.stepCount >= this.maxSteps) {
-                    this.done = true;
-                }
-                
-                this.accumReward += reward;
-            }
+    const [goalR, goalC] = env.goalPos;
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#EFEFEF";
+    ctx.fillStyle = "#EFEFEF";
+    ctx.fillRect(goalC * cell + cell * 0.15, goalR * cell + cell * 0.15, cell * 0.7, cell * 0.7);
 
-            getCurrentStateTensor() {
+    const [agentR, agentC] = env.agentPos;
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#BFBFBF";
+    ctx.fillStyle = "#BFBFBF";
+    ctx.beginPath();
+    ctx.arc(agentC * cell + cell / 2, agentR * cell + cell / 2, cell * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+}
+
+function updateStatsLine(elemId, env, stateObj) {
+    const total = stateObj.wins + stateObj.losses;
+    const sr = total > 0 ? (stateObj.wins / total) * 100 : 0;
+    document.getElementById(elemId).textContent = `Steps: ${env.stepCount} | Reward: ${env.accumReward.toFixed(2)} | Success Rate: ${stateObj.wins}/${total} (${sr.toFixed(0)}%)`;
+}
+
+function updateBadge(elId, env) {
+    const badge = document.getElementById(elId);
+    if (!env.done) {
+        badge.textContent = "Active";
+        badge.style.color = "#8B949E";
+        return;
+    }
+    if (env.agentPos[0] === env.goalPos[0] && env.agentPos[1] === env.goalPos[1]) {
+        badge.textContent = "MISSION SUCCESS";
+        badge.style.color = "#F2F2F2";
+    } else {
+        badge.textContent = "FAILED (MAX STEPS)";
+        badge.style.color = "#A6A6A6";
+    }
+}
+
+function updateProbBars(containerId, probs, action, color) {
+    const names = ["Up", "Down", "Left", "Right"];
+    const container = document.getElementById(containerId);
+    container.innerHTML = "";
+    names.forEach((name, idx) => {
+        const row = document.createElement("div");
+        row.className = "prob-row";
+        row.innerHTML = `
+            <span>${name}</span>
+            <div class="prob-track"><div class="prob-fill" style="width:${(probs[idx] * 100).toFixed(1)}%; background:${color}"></div></div>
+            <span>${(probs[idx] * 100).toFixed(1)}%</span>
+            <span>${action === idx ? "→" : ""}</span>
+        `;
+        container.appendChild(row);
+    });
+}
+
+function registerCompletion(env, stateObj) {
+    if (!env.done || stateObj.counted) return;
+    const success = env.agentPos[0] === env.goalPos[0] && env.agentPos[1] === env.goalPos[1];
+    if (success) stateObj.wins += 1;
+    else stateObj.losses += 1;
+    stateObj.counted = true;
+}
+
+function renderArena() {
+    if (!envA || !envB) return;
+
+    drawArenaGrid(ctxA, envA, arenaState.A, false);
+    drawArenaGrid(ctxB, envB, arenaState.B, true);
+
+    updateStatsLine("statsA", envA, arenaState.A);
+    updateStatsLine("statsB", envB, arenaState.B);
+    updateBadge("badgeA", envA);
+    updateBadge("badgeB", envB);
+
+    updateProbBars("probsA", arenaState.A.probs, arenaState.A.action, "#9A9A9A");
+    updateProbBars("probsB", arenaState.B.probs, arenaState.B.action, "#F2F2F2");
+}
+
+function maybeAutoReset() {
+    if (!autoResetOn || !envA || !envB) return;
+    if (!(envA.done && envB.done)) return;
+    if (autoResetTimer) return;
+
+    autoResetTimer = setTimeout(() => {
+        autoResetTimer = null;
+        resetArenaWithCurrentPreset();
+    }, 1500);
+}
+
+async function stepArenaOnce() {
+    if (!modelSessionA || !modelSessionB || !envA || !envB) return;
+
+    if (!envA.done) {
+        const outA = await runInferenceStep(modelSessionA, envA);
+        if (outA) {
+            arenaState.A.probs = outA.probs;
+            arenaState.A.action = outA.action;
+            markVisit(arenaState.A, envA);
+        }
+    }
+
+    if (!envB.done) {
+        const outB = await runInferenceStep(modelSessionB, envB);
+        if (outB) {
+            arenaState.B.probs = outB.probs;
+            arenaState.B.action = outB.action;
+            markVisit(arenaState.B, envB);
+            arenaState.B.noveltyMap = buildNoveltyMapFromVisits(arenaState.B.visitCounts, envB.size);
+        }
+    }
+
+    registerCompletion(envA, arenaState.A);
+    registerCompletion(envB, arenaState.B);
+
+    renderArena();
+    maybeAutoReset();
+}
+
+function setAutoPlay(on) {
+    const btn = document.getElementById("btnAuto");
+    if (autoInterval) {
+        clearInterval(autoInterval);
+        autoInterval = null;
+    }
+
+    if (!on) {
+        btn.textContent = "Auto-Play";
+        btn.classList.add("secondary");
+        return;
+    }
+
+    const speed = parseInt(document.getElementById("speedSlider").value, 10);
+    btn.textContent = "Pause";
+    btn.classList.add("secondary");
+    autoInterval = setInterval(async () => {
+        await stepArenaOnce();
+    }, speed);
+}
+
+document.getElementById("btnGenerate").addEventListener("click", () => resetArenaWithCurrentPreset());
+document.getElementById("btnReset").addEventListener("click", () => resetArenaWithCurrentPreset());
+document.getElementById("btnStep").addEventListener("click", async () => stepArenaOnce());
+
+document.getElementById("btnAuto").addEventListener("click", () => {
+    const running = !!autoInterval;
+    setAutoPlay(!running);
+});
+
+document.getElementById("speedSlider").addEventListener("input", (e) => {
+    const v = parseInt(e.target.value, 10);
+    document.getElementById("speedLabel").textContent = `${v}ms / step`;
+    if (autoInterval) setAutoPlay(true);
+});
+
+document.getElementById("toggleAutoReset").addEventListener("click", (e) => {
+    autoResetOn = !autoResetOn;
+    e.target.textContent = `Auto-Reset: ${autoResetOn ? "ON" : "OFF"}`;
+    e.target.style.background = autoResetOn ? "#F2F2F2" : "rgba(255,255,255,0.06)";
+    e.target.style.borderColor = autoResetOn ? "var(--primary)" : "var(--border)";
+});
+
+document.querySelectorAll(".preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setPreset(btn.dataset.preset));
+});
+
+const replay = {
+    taskKey: null,
+    episodeIndex: 0,
+    frameIndex: 0,
+    autoTimer: null,
+    speed: 150,
+    episodeA: null,
+    episodeB: null,
+    gridSize: 8,
+    goalA: [0,0],
+    goalB: [0,0]
+};
+
+const replayCtxA = document.getElementById("replayCanvasA").getContext("2d");
+const replayCtxB = document.getElementById("replayCanvasB").getContext("2d");
+
+function inferGoal(ep) {
+    if (!ep || !ep.frames || ep.frames.length === 0) return [0, 0];
+    const rewards = ep.rewards || [];
+    const lastReward = rewards.length ? rewards[rewards.length - 1] : 0;
+    if (ep.done && lastReward === 1.0) {
+        return ep.frames[ep.frames.length - 1];
+    }
+    return ep.frames[ep.frames.length - 1];
+}
+
+function inferGridSize(epA, epB) {
+    const all = [];
+    if (epA?.frames) all.push(...epA.frames);
+    if (epB?.frames) all.push(...epB.frames);
+    let maxR = 0;
+    let maxC = 0;
+    all.forEach(([r, c]) => {
+        maxR = Math.max(maxR, r);
+        maxC = Math.max(maxC, c);
+    });
+    return Math.max(maxR, maxC) + 1 || 8;
+}
+
+function drawReplayFrame(ctx, gridSize, pos, goal) {
+    const W = ctx.canvas.width;
+    const cell = W / gridSize;
+    ctx.clearRect(0, 0, W, W);
+
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= gridSize; i++) {
+        ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, W); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i * cell); ctx.lineTo(W, i * cell); ctx.stroke();
+    }
+
+    const [gr, gc] = goal;
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#EFEFEF";
+    ctx.fillStyle = "#EFEFEF";
+    ctx.fillRect(gc * cell + cell * 0.15, gr * cell + cell * 0.15, cell * 0.7, cell * 0.7);
+
+    const [ar, ac] = pos;
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#BFBFBF";
+    ctx.fillStyle = "#BFBFBF";
+    ctx.beginPath();
+    ctx.arc(ac * cell + cell / 2, ar * cell + cell / 2, cell * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+}
+
+function updateReplayChart() {
+    if (!replay.episodeA || !replay.episodeB) return;
+    const rewardsA = replay.episodeA.rewards || [];
+    const rewardsB = replay.episodeB.rewards || [];
+    const labels = Array.from({ length: Math.max(rewardsA.length, rewardsB.length) }, (_, i) => i);
+
+    destroyChart(replayRewardChart);
+    replayRewardChart = new Chart(document.getElementById("replayRewardChart"), {
+        type: "line",
+        data: {
+            labels,
+            datasets: [
+                { label: "Student A", data: rewardsA, borderColor: "#9A9A9A", backgroundColor: "#9A9A9A", borderWidth: 2, tension: 0.15, pointRadius: 0 },
+                { label: "Student B", data: rewardsB, borderColor: "#F2F2F2", backgroundColor: "#F2F2F2", borderWidth: 2, tension: 0.15, pointRadius: 0 }
+            ]
+        },
+        options: {
+            ...buildCommonOptions(false),
+            plugins: { ...buildCommonOptions(false).plugins, replayCursorPlugin: { cursor: replay.frameIndex } },
+            scales: {
+                ...buildCommonOptions(false).scales,
+                x: { ...buildCommonOptions(false).scales.x, title: { display: true, text: "Frame index" } },
+                y: { ...buildCommonOptions(false).scales.y, title: { display: true, text: "Reward" } }
+            }
+        }
+    });
+}
+
+function renderReplayFrame() {
+    if (!replay.episodeA || !replay.episodeB) return;
+
+    const frameA = replay.episodeA.frames[Math.min(replay.frameIndex, replay.episodeA.frames.length - 1)] ?? [0, 0];
+    const frameB = replay.episodeB.frames[Math.min(replay.frameIndex, replay.episodeB.frames.length - 1)] ?? [0, 0];
+
+    drawReplayFrame(replayCtxA, replay.gridSize, frameA, replay.goalA);
+    drawReplayFrame(replayCtxB, replay.gridSize, frameB, replay.goalB);
+
+    const rewardA = replay.episodeA.rewards?.[replay.frameIndex] ?? 0;
+    const rewardB = replay.episodeB.rewards?.[replay.frameIndex] ?? 0;
+    const bonus = replay.episodeB.teacher_bonus?.[replay.frameIndex] ?? 0;
+
+    document.getElementById("replayRewardA").textContent = `Reward this step: ${Number(rewardA).toFixed(2)}`;
+    document.getElementById("replayRewardB").textContent = `Reward this step: ${Number(rewardB).toFixed(2)}`;
+    document.getElementById("teacherBonusStep").textContent = `Teacher bonus this step: ${bonus >= 0 ? "+" : ""}${Number(bonus).toFixed(2)}`;
+
+    const totalFrames = Math.max(replay.episodeA.frames?.length ?? 0, replay.episodeB.frames?.length ?? 0);
+    document.getElementById("replayLabelA").textContent = `Frame ${replay.frameIndex + 1}/${Math.max(1, totalFrames)}`;
+    document.getElementById("replayLabelB").textContent = `Frame ${replay.frameIndex + 1}/${Math.max(1, totalFrames)}`;
+    document.getElementById("timelineInfo").textContent = `Frame ${replay.frameIndex + 1} / ${Math.max(1, totalFrames)}`;
+
+    const timeline = document.getElementById("timeline");
+    timeline.max = Math.max(0, totalFrames - 1);
+    timeline.value = replay.frameIndex;
+
+    if (replayRewardChart) {
+        replayRewardChart.options.plugins.replayCursorPlugin.cursor = replay.frameIndex;
+        replayRewardChart.update("none");
+    }
+}
+
+function stopReplayAuto() {
+    if (replay.autoTimer) {
+        clearInterval(replay.autoTimer);
+        replay.autoTimer = null;
+    }
+    document.getElementById("btnReplayAuto").textContent = "▶ Auto-play";
+}
+
+function startReplayAuto() {
+    stopReplayAuto();
+    document.getElementById("btnReplayAuto").textContent = "Pause";
+    replay.autoTimer = setInterval(() => {
+        const maxFrames = Math.max(replay.episodeA?.frames?.length ?? 1, replay.episodeB?.frames?.length ?? 1);
+        if (replay.frameIndex >= maxFrames - 1) {
+            stopReplayAuto();
+            return;
+        }
+        replay.frameIndex += 1;
+        renderReplayFrame();
+    }, replay.speed);
+}
+
+function populateTaskSelect() {
+    const taskSelect = document.getElementById("taskSelect");
+    taskSelect.innerHTML = "";
+    if (!episodesData) return;
+
+    const aTasks = Object.keys(episodesData.student_a || {});
+    const bTasks = Object.keys(episodesData.student_b || {});
+    const all = Array.from(new Set([...aTasks, ...bTasks])).filter((k) => {
+        const countA = (episodesData.student_a?.[k] || []).length;
+        const countB = (episodesData.student_b?.[k] || []).length;
+        return countA > 0 || countB > 0;
+    }).sort((x, y) => Number(x.split("_")[1]) - Number(y.split("_")[1]));
+
+    all.forEach((taskKey) => {
+        const option = document.createElement("option");
+        option.value = taskKey;
+        option.textContent = taskKey;
+        taskSelect.appendChild(option);
+    });
+
+    populateEpisodeSelect();
+}
+
+function populateEpisodeSelect() {
+    const taskKey = document.getElementById("taskSelect").value;
+    const epSelect = document.getElementById("episodeSelect");
+    epSelect.innerHTML = "";
+
+    const countA = (episodesData?.student_a?.[taskKey] || []).length;
+    const countB = (episodesData?.student_b?.[taskKey] || []).length;
+    const maxCount = Math.max(countA, countB);
+
+    for (let i = 0; i < maxCount; i++) {
+        const option = document.createElement("option");
+        option.value = String(i);
+        option.textContent = `ep ${i}`;
+        epSelect.appendChild(option);
+    }
+}
+
+function loadSelectedEpisode() {
+    if (!episodesData) return;
+    stopReplayAuto();
+
+    const taskKey = document.getElementById("taskSelect").value;
+    const epIndex = parseInt(document.getElementById("episodeSelect").value, 10) || 0;
+
+    const epA = episodesData.student_a?.[taskKey]?.[epIndex] || { frames: [[0,0]], rewards: [0], done: false };
+    const epB = episodesData.student_b?.[taskKey]?.[epIndex] || { frames: [[0,0]], rewards: [0], teacher_bonus: [0], done: false };
+
+    replay.taskKey = taskKey;
+    replay.episodeIndex = epIndex;
+    replay.episodeA = epA;
+    replay.episodeB = epB;
+    replay.frameIndex = 0;
+    replay.gridSize = inferGridSize(epA, epB);
+    replay.goalA = inferGoal(epA);
+    replay.goalB = inferGoal(epB);
+
+    updateReplayChart();
+    renderReplayFrame();
+}
+
+wireDropZone("episodesDropZone", "episodesFile", (data) => {
+    episodesData = data;
+    populateTaskSelect();
+    if (document.getElementById("taskSelect").options.length > 0) {
+        loadSelectedEpisode();
+    }
+});
+
+document.getElementById("taskSelect").addEventListener("change", () => {
+    populateEpisodeSelect();
+});
+
+document.getElementById("btnLoadEpisode").addEventListener("click", loadSelectedEpisode);
+
+document.getElementById("btnFirst").addEventListener("click", () => {
+    replay.frameIndex = 0;
+    renderReplayFrame();
+});
+
+document.getElementById("btnPrev").addEventListener("click", () => {
+    replay.frameIndex = Math.max(0, replay.frameIndex - 1);
+    renderReplayFrame();
+});
+
+document.getElementById("btnNext").addEventListener("click", () => {
+    const maxFrames = Math.max(replay.episodeA?.frames?.length ?? 1, replay.episodeB?.frames?.length ?? 1);
+    replay.frameIndex = Math.min(maxFrames - 1, replay.frameIndex + 1);
+    renderReplayFrame();
+});
+
+document.getElementById("btnLast").addEventListener("click", () => {
+    const maxFrames = Math.max(replay.episodeA?.frames?.length ?? 1, replay.episodeB?.frames?.length ?? 1);
+    replay.frameIndex = Math.max(0, maxFrames - 1);
+    renderReplayFrame();
+});
+
+document.getElementById("timeline").addEventListener("input", (e) => {
+    replay.frameIndex = parseInt(e.target.value, 10) || 0;
+    renderReplayFrame();
+});
+
+document.getElementById("btnReplayAuto").addEventListener("click", () => {
+    if (!replay.episodeA || !replay.episodeB) return;
+    if (replay.autoTimer) stopReplayAuto();
+    else startReplayAuto();
+});
+
+document.getElementById("replaySpeed").addEventListener("input", (e) => {
+    replay.speed = parseInt(e.target.value, 10);
+    document.getElementById("replaySpeedLabel").textContent = `${replay.speed}ms`;
+    if (replay.autoTimer) startReplayAuto();
+});
+
+</script>
+
+<script>
+// Keep this class and encoder exactly aligned with training-time state encoding.
+class JSGridWorld {
+    constructor(size, obstaclesCount) {
+        this.size = size;
+        this.obstacles = new Set();
+        this.agentPos = [0, 0];
+        this.goalPos = [0, 0];
+
+        let available = [];
+        for(let r=0; r<size; r++) {
+            for(let c=0; c<size; c++) available.push(`${r},${c}`);
+        }
+
+        available.sort(() => Math.random() - 0.5);
+        this.agentPos = available.pop().split(',').map(Number);
+        this.goalPos = available.pop().split(',').map(Number);
+
+        for(let i=0; i<obstaclesCount; i++) {
+            if (available.length > 0) this.obstacles.add(available.pop());
+        }
+
+        this.maxSteps = 300;
+        this.stepCount = 0;
+        this.done = false;
+        this.accumReward = 0;
+    }
+
+    clone() {
+        let n = new JSGridWorld(this.size, 0);
+        n.agentPos = [...this.agentPos];
+        n.goalPos = [...this.goalPos];
+        n.obstacles = new Set(this.obstacles);
+        return n;
+    }
+
+    step(action) {
+        if(this.done) return;
+        this.stepCount++;
+        let [r, c] = this.agentPos;
+        if(action === 0) r--;
+        else if(action === 1) r++;
+        else if(action === 2) c--;
+        else if(action === 3) c++;
+
+        let hit = false;
+        if(r < 0 || r >= this.size || c < 0 || c >= this.size || this.obstacles.has(`${r},${c}`)) {
+            hit = true;
+        } else {
+            this.agentPos = [r, c];
+        }
+
+        let reward = -0.01;
+        if(hit) reward = -0.5;
+
+        if (this.agentPos[0] === this.goalPos[0] && this.agentPos[1] === this.goalPos[1]) {
+            reward = 1.0;
+            this.done = true;
+        } else if (this.stepCount >= this.maxSteps) {
+            this.done = true;
+        }
+
+        this.accumReward += reward;
+    }
+
+    getCurrentStateTensor() {
                 const state = new Float32Array(8 * 8 * 3);
                 const h = this.size, w = this.size;
                 
@@ -351,139 +1721,11 @@
                 }
                 return new ort.Tensor('float32', state, [1, 192]);
             }
-        }
-
-        // --- Model Execution Logic ---
-        async function runInferenceStep(session, env) {
-            if(env.done) return;
-            const tensor = env.getCurrentStateTensor();
-            
-            const feed = {};
-            feed[session.inputNames[0]] = tensor; 
-            const res = await session.run(feed);
-            
-            // Expected ML Logits output shape (Up, Down, Left, Right)
-            const logitsName = session.outputNames[0]; 
-            const logits = res[logitsName].data; 
-            
-            // Exploration Sampling using strictly evaluation temperature 1.25
-            const temp = 1.25;
-            let exps = [];
-            let maxL = -Infinity;
-            for(let i=0; i<4; i++) if(logits[i] > maxL) maxL = logits[i];
-            
-            let sumExp = 0;
-            for(let i=0; i<4; i++) {
-                const e = Math.exp((logits[i] - maxL) / temp);
-                exps.push(e);
-                sumExp += e;
-            }
-            
-            let r = Math.random() * sumExp;
-            let action = 3;
-            for(let i=0; i<4; i++) {
-                r -= exps[i];
-                if(r <= 0) { action = i; break; }
-            }
-            
-            env.step(action);
-        }
-
-        // --- UI Callbacks & Renderers ---
-        document.getElementById('btnGen').addEventListener('click', () => {
-            const size = parseInt(document.getElementById('mapSize').value);
-            const obs = parseInt(document.getElementById('obsCount').value);
-            
-            envA = new JSGridWorld(size, obs);
-            envB = envA.clone(); 
-            
-            document.getElementById('badgeA').innerText = 'Active';
-            document.getElementById('badgeB').innerText = 'Active';
-            
-            renderAll();
-        });
-
-        document.getElementById('btnStep').addEventListener('click', async () => {
-             if(sessionA && envA) await runInferenceStep(sessionA, envA);
-             if(sessionB && envB) await runInferenceStep(sessionB, envB);
-             renderAll();
-        });
-
-        document.getElementById('btnAuto').addEventListener('click', (e) => {
-            if (autoInterval) {
-                clearInterval(autoInterval);
-                autoInterval = null;
-                e.target.innerText = "Auto-Play";
-                e.target.style.background = "var(--secondary)";
-            } else {
-                e.target.innerText = "Pause";
-                e.target.style.background = "#D22B2B";
-                autoInterval = setInterval(async () => {
-                    let stepped = false;
-                    if(sessionA && envA && !envA.done) { await runInferenceStep(sessionA, envA); stepped = true; }
-                    if(sessionB && envB && !envB.done) { await runInferenceStep(sessionB, envB); stepped = true; }
-                    renderAll();
-                    if (!stepped) { clearInterval(autoInterval); autoInterval = null; e.target.innerText = "Auto-Play"; e.target.style.background = "var(--secondary)"; }
-                }, 100); // 10fps execution throttle
-            }
-        });
-
-        function renderGrid(ctx, env, badgeId, stepsId, rewardId) {
-            if(!env) return;
-            const sz = env.size;
-            const W = ctx.canvas.width;
-            const cSize = W / sz;
-            
-            ctx.clearRect(0, 0, W, W);
-            ctx.strokeStyle = '#333';
-            ctx.lineWidth = 1;
-
-            for(let i=0; i<=sz; i++) {
-                ctx.beginPath(); ctx.moveTo(i*cSize, 0); ctx.lineTo(i*cSize, W); ctx.stroke();
-                ctx.beginPath(); ctx.moveTo(0, i*cSize); ctx.lineTo(W, i*cSize); ctx.stroke();
-            }
-
-            for(let obs of env.obstacles) {
-                let [r, c] = obs.split(',').map(Number);
-                ctx.fillStyle = '#2a2d36';
-                ctx.fillRect(c*cSize, r*cSize, cSize, cSize);
-            }
-
-            let [gr, gc] = env.goalPos;
-            ctx.shadowBlur = 15; ctx.shadowColor = '#1D9E75';
-            ctx.fillStyle = '#1D9E75';
-            ctx.fillRect(gc*cSize + cSize*0.15, gr*cSize + cSize*0.15, cSize*0.7, cSize*0.7);
-            ctx.shadowBlur = 0;
-
-            let [ar, ac] = env.agentPos;
-            ctx.shadowBlur = 15; ctx.shadowColor = '#3a86ff';
-            ctx.fillStyle = '#3a86ff';
-            ctx.beginPath(); ctx.arc(ac*cSize + cSize/2, ar*cSize + cSize/2, cSize*0.35, 0, Math.PI*2);
-            ctx.fill();
-            ctx.shadowBlur = 0;
-            
-            document.getElementById(stepsId).innerText = `Steps: ${env.stepCount}`;
-            document.getElementById(rewardId).innerText = `Reward: ${env.accumReward.toFixed(2)}`;
-
-            const badge = document.getElementById(badgeId);
-            if (env.done) {
-                if(env.agentPos[0] === env.goalPos[0] && env.agentPos[1] === env.goalPos[1]) {
-                    badge.innerText = "MISSION SUCCESS";
-                    badge.style.background = "rgba(29, 158, 117, 0.3)";
-                    badge.style.color = "var(--primary)";
-                } else {
-                    badge.innerText = "FAILED (MAX STEPS)";
-                    badge.style.background = "rgba(216, 90, 48, 0.3)";
-                    badge.style.color = "var(--secondary)";
-                }
-            }
-        }
-
-        function renderAll() {
-            renderGrid(ctxA, envA, 'badgeA', 'stepsA', 'rewardA');
-            renderGrid(ctxB, envB, 'badgeB', 'stepsB', 'rewardB');
-        }
-        
-    </script>
+}
+</script>
+<script>
+setPreset("random");
+renderArena();
+</script>
 </body>
 </html>
